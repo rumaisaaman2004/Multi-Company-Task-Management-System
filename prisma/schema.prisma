@@ -1,0 +1,247 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  passwordHash String
+  role         Role      @default(MEMBER)
+  name         String?
+  avatarUrl    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  lastActiveAt DateTime?
+  isActive     Boolean   @default(true)
+
+  // Relations
+  companies          CompanyUser[]
+  projectMemberships ProjectMember[]
+  ownedProjects      Project[]       @relation("UserProjects")
+  comments           Comment[]
+  companyInvites     CompanyInvite[]
+
+  invitesReceived Invite[] @relation("UserInvites")
+  invitesSent     Invite[] @relation("InvitesSent")
+
+  refreshTokens    RefreshToken[]
+  refreshTokenHash String?
+
+  ownedCompanies  Company[]  @relation("CompanyOwner")
+  memberCompanies Company[]  @relation("CompanyMembers")
+  taskLists       TaskList[] @relation("TaskListsCreated")
+
+  todosCreated  Todo[]   @relation("TodoCreator")
+  todosAssigned Todo[]   @relation("TodoAssignee")
+}
+
+model Company {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  ownerId     String   @db.Uuid
+  slug        String
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  isActive    Boolean  @default(true)
+
+  owner        User          @relation("CompanyOwner", fields: [ownerId], references: [id])
+  users        User[]        @relation("CompanyMembers")
+  companyUsers CompanyUser[]
+  projects     Project[]
+
+  invites        Invite[]        @relation("CompanyInvites")
+  legacyInvites  LegacyInvite[]  @relation("LegacyInvites")
+  companyInvites CompanyInvite[]
+}
+
+model CompanyUser {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  userId    String   @db.Uuid
+  role      Role
+  joinedAt  DateTime @default(now())
+  isActive  Boolean  @default(true)
+
+  company Company @relation(fields: [companyId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@unique([companyId, userId], name: "company_user_unique")
+}
+
+model Project {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  key         String   @unique
+  description String?
+  companyId   String   @db.Uuid
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  isActive    Boolean  @default(true)
+  ownerId     String   @db.Uuid
+
+  owner       User     @relation("UserProjects", fields: [ownerId], references: [id])
+  company     Company  @relation(fields: [companyId], references: [id])
+  members     ProjectMember[]
+  taskLists   TaskList[]
+
+  todos       Todo[]  @relation("ProjectTodos")
+}
+
+model ProjectMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  projectId String   @db.Uuid
+  userId    String   @db.Uuid
+  role      Role
+  joinedAt  DateTime @default(now())
+  isActive  Boolean  @default(true)
+
+  project Project @relation(fields: [projectId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@unique([projectId, userId], name: "project_member_unique")
+}
+
+model TaskList {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  projectId String   @db.Uuid
+  createdBy String   @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  isActive  Boolean  @default(true)
+
+  project Project @relation(fields: [projectId], references: [id])
+  creator User    @relation("TaskListsCreated", fields: [createdBy], references: [id])
+  todos   Todo[]  @relation("TaskListTodos")
+}
+
+model Todo {
+  id          String       @id @default(uuid()) @db.Uuid
+  title       String
+  description String?
+  status      TodoStatus   @default(PENDING)
+  priority    TodoPriority @default(MEDIUM)
+  dueDate     DateTime? 
+
+  project     Project @relation("ProjectTodos", fields: [projectId], references: [id])
+  projectId   String   @db.Uuid
+
+  assignee    User?    @relation("TodoAssignee", fields: [assigneeId], references: [id])
+  assigneeId  String?  @db.Uuid
+  
+  createdBy   User     @relation("TodoCreator", fields: [createdById], references: [id])
+  createdById String   @db.Uuid
+  comments    Comment[]
+
+  taskList    TaskList @relation("TaskListTodos", fields: [taskListId], references: [id])
+  taskListId  String   @db.Uuid
+
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt @default(now())
+
+}
+
+model Comment {
+  id        String   @id @default(uuid()) @db.Uuid
+  body      String
+  content   String
+  todoId    String   @db.Uuid
+  authorId  String   @db.Uuid
+  parentId  String?  @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  isActive  Boolean  @default(true)
+
+  todo    Todo      @relation(fields: [todoId], references: [id])
+  author  User      @relation(fields: [authorId], references: [id])
+  parent  Comment?  @relation("CommentReplies", fields: [parentId], references: [id])
+  replies Comment[] @relation("CommentReplies")
+}
+
+model Invite {
+  id          String   @id @default(uuid()) @db.Uuid
+  email       String
+  companyId   String   @db.Uuid
+  invitedById String   @db.Uuid
+  status      InviteStatus
+  role        Role     @default(MEMBER)
+  createdAt   DateTime @default(now())
+
+  company     Company @relation("CompanyInvites", fields: [companyId], references: [id])
+  invitedBy   User    @relation("InvitesSent", fields: [invitedById], references: [id])
+  invitedUser User?   @relation("UserInvites", fields: [email], references: [email])
+}
+
+model CompanyInvite {
+  id          String       @id @default(uuid()) @db.Uuid
+  email       String
+  token       String       @unique
+  status      InviteStatus
+  expiresAt   DateTime
+  companyId   String       @db.Uuid
+  invitedById String       @db.Uuid
+  createdAt   DateTime     @default(now())
+
+  company   Company @relation(fields: [companyId], references: [id])
+  invitedBy User    @relation(fields: [invitedById], references: [id])
+}
+
+model RefreshToken {
+  id          String    @id @default(uuid()) @db.Uuid
+  hashedToken String
+  token       String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  userId      String    @db.Uuid
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+model LegacyInvite {
+  id        String   @id @default(uuid()) @db.Uuid
+  email     String
+  companyId String   @db.Uuid
+  company   Company  @relation("LegacyInvites", fields: [companyId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+// Enums
+enum Role {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+  USER
+}
+
+enum TodoStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+}
+
+enum TodoPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+  DECLINED
+}
